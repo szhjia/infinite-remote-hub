@@ -24,13 +24,11 @@
   },
   "limitations": {
     "zh": [
-      "无限遥控器当前未采集遥控器自身的麦克风音频。",
       "原厂 NFC 标签尚未接入无限遥控器。",
       "输入监听为非独占，遥控器原生系统行为可能同时发生。",
       "在资源库中安装此型号，或导入本地 ZIP；更新需由同一来源提供更高版本。"
     ],
     "en": [
-      "Infinite Remote does not capture audio from the remote’s microphone.",
       "The factory NFC tag is not integrated with Infinite Remote.",
       "HID monitoring is non-exclusive; native system behavior may occur alongside mapped actions.",
       "Install this model from the library or import its ZIP; updates require a higher release from the same source."

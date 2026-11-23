@@ -31,18 +31,19 @@
     },
     {
       "id": "microphone",
+      "supportedSince": "0.0.2",
       "name": {
         "en": "Microphone",
         "zh": "机身麦克风"
       },
       "symbol": "mic",
       "description": {
-        "en": "The remote has a built-in microphone. The voice button can trigger ChatGPT’s dictation shortcut; Infinite Remote does not currently capture audio from the remote itself.",
-        "zh": "遥控器具备独立的麦克风。语音键可触发 ChatGPT 的听写快捷键，无限遥控器当前未采集遥控器自身的音频。"
+        "en": "Enable the remote microphone and allow Bluetooth access. Install BlackHole 2ch and select it as the input for dictation. Hold the physical voice button to speak and release it to stop capturing audio. The Mac microphone works without the driver.",
+        "zh": "开启遥控器麦克风并允许蓝牙访问。安装 BlackHole 2ch，在听写设置中选择 BlackHole 2ch 作为输入，按住实体语音键说话，松开结束收音。使用 Mac 麦克风时可以跳过驱动安装。"
       },
       "status": {
-        "en": "Hardware present · Not integrated with Infinite Remote",
-        "zh": "硬件具备 · 无限遥控器未接入"
+        "en": "Remote microphone supported in Infinite Remote 0.0.2 and later",
+        "zh": "无限遥控器 0.0.2 及以上支持机身收音"
       }
     },
     {
@@ -62,7 +63,7 @@
       }
     }
   ],
-  "release": "0.0.2",
+  "release": "0.0.3",
   "summary": {
     "zh": "已适配的蓝牙遥控器，可用于应用切换、媒体选择和常用 Mac 操作。",
     "en": "A supported Bluetooth remote for app switching, media selection, and everyday Mac actions."

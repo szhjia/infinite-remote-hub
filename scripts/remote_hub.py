@@ -267,6 +267,7 @@ def validate(folder: Path):
     require(isinstance(capabilities, list) and all(isinstance(c, dict) and identifier(c.get('id'))
             and localized_text(c.get('name'), version) and isinstance(c.get('symbol'), str)
             and localized_text(c.get('description'), version)
+            and (c.get('supportedSince') is None or release_valid(c['supportedSince']))
             and (c.get('status') is None or localized_text(c['status'], version)) for c in capabilities), 'Invalid capabilities')
     cap_ids = {c['id'] for c in capabilities}
     require(len(cap_ids) == len(capabilities), 'Duplicate capabilities')
@@ -418,7 +419,7 @@ def export_web(output, models):
                  'packageSHA256': hashlib.sha256(package).hexdigest(),
                  'sourceSHA256': hashes(folder, package_files(manifest) + ['metadata.json', 'README.zh.md', 'README.en.md', 'SOURCE.md'])}
         if manifest['version'] == 2:
-            model.update(name=manifest['name'], summary=manifest['summary'])
+            model.update(name=manifest['name'], summary=manifest['summary'], capabilities=manifest['capabilities'])
         if manifest.get('brand') is not None:
             model['brand'] = dict(manifest['brand'])
             if manifest['brand'].get('logo') is not None:

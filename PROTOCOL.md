@@ -27,6 +27,8 @@ The ZIP has exactly one root folder named for the stable model ID. `manifest.jso
 
 `layout.keys` retain their existing geometry/symbol/gesture fields; `annotationSide` is optional (`leading`/`trailing`). Capability anchors reference declared IDs. Gestures create `key-double` and `key-long` action slots only where the key declares that gesture. Slots cannot collide with physical key IDs.
 
+A capability can specify `supportedSince`, the first app version supporting it, as a numeric version triplet. Its localized description explains prerequisites. For v2 models the catalog exporter copies the manifest’s capabilities into the website snapshot. Connection, permissions and driver readiness are evaluated by the running app.
+
 An optional `retiredGestureSlots` array lists distinct, inactive double or long slots of keys still in the layout. Keep it in later releases for users upgrading from older packages. The app rejects undeclared slot removal and checks all saved profiles for the model before accepting a package that retires gestures. If a profile still uses a retired slot, the app leaves the old package and profiles intact.
 
 `defaults` and `behavior` are optional and default to empty declarations. Defaults may reference only declared action slots. Actions use Swift AgentAction Codable JSON, never executable scripts. The v2 no-payload allowlist is openApp, dictation, displaySleep, toggleDisplays, appleMenu, lockScreen, showDesktop, volumeUp, volumeDown, mediaChooser and appSwitcher. Each is represented as `{ "caseName": {} }`.

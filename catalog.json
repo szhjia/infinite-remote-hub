@@ -32,19 +32,17 @@
       },
       "limitations": {
         "zh": [
-          "无限遥控器当前未采集遥控器自身的麦克风音频。",
           "原厂 NFC 标签尚未接入无限遥控器。",
           "输入监听为非独占，遥控器原生系统行为可能同时发生。",
           "在资源库中安装此型号，或导入本地 ZIP；更新需由同一来源提供更高版本。"
         ],
         "en": [
-          "Infinite Remote does not capture audio from the remote’s microphone.",
           "The factory NFC tag is not integrated with Infinite Remote.",
           "HID monitoring is non-exclusive; native system behavior may occur alongside mapped actions.",
           "Install this model from the library or import its ZIP; updates require a higher release from the same source."
         ]
       },
-      "release": "0.0.2",
+      "release": "0.0.3",
       "devices": [
         {
           "vendor": 10007,
@@ -53,18 +51,69 @@
       ],
       "preview": "assets/xiaomi-2-pro/front.png",
       "package": "packages/xiaomi-2-pro.zip",
-      "packageSHA256": "75173fe4e53f82a977418fdd929d449dac0b1474c06fafcb893184ff24ae6426",
+      "packageSHA256": "7b6f63e562d082783baab9e4eff4597ab766db1a7891e1fbb6f9724144625360",
       "sourceSHA256": {
-        "README.en.md": "a9318b7634f853b0f1ce34efee746bad122deb7f4228bda3def5c7c62c581660",
-        "README.zh.md": "6b3dfff31fb9edc4b00e03f1fb1a41c008d8805a4f11ec6c1d9d0ab14e8148ac",
+        "README.en.md": "7a7d61c5a03f4392965bc217515218aee03f0e51b3e4f2b981b9159557a6ae41",
+        "README.zh.md": "7578c1bda938f2ee4d4f9a652d3d7027a0af8301f2e1429d275679a35b9f9ecc",
         "SOURCE.md": "ed3d9c8ec3896c6805437a4ccc757c41f1b0082ff9643866257e76a3ebecd8e7",
         "brand.png": "cbd7602e878c987180cbb14e86aa241541e3523e85362e1ac0bc7b896f93ea65",
         "front.png": "981bd8a7144d27d8a4cd3706843b4f2d2641450ce9eb27a563f7c6541b94b221",
         "inputs.json": "ed9456f2bdddaeb4269f12f12bc65cf2309a4a406ed59740d77af020c24a03da",
         "layout.json": "869231cb1f6479f882af5d71f4f0a3ed4fd74b08f4024ec9f234cd217df13a59",
-        "manifest.json": "a749355bb0087712793954f8980323c10b1611094945006f223dcff0c35ec228",
-        "metadata.json": "0d430c9e985107c5638256b968945c5667838de01cc7116771f448225f500d14"
+        "manifest.json": "4414f67836458e05b5a9f973c3bbf0b74faa2c95058424d733291089aa1284ff",
+        "metadata.json": "6ffb1b8333586cb0e178d6a90bbcd09a2ed6cebcba16bb156d7c1b2c6a867d7f"
       },
+      "capabilities": [
+        {
+          "id": "nfc",
+          "name": {
+            "en": "NFC",
+            "zh": "NFC"
+          },
+          "symbol": "wave.3.right",
+          "description": {
+            "en": "Hold your phone’s NFC sensing area near the mark on the lower front of the remote. The factory feature supports tap-to-cast with compatible devices.",
+            "zh": "将手机的 NFC 感应区域靠近机身正面下方的标记。原厂用途是与兼容设备一碰投屏。"
+          },
+          "status": {
+            "en": "Hardware present · Not integrated with Infinite Remote",
+            "zh": "硬件具备 · 无限遥控器未接入"
+          }
+        },
+        {
+          "id": "microphone",
+          "supportedSince": "0.0.2",
+          "name": {
+            "en": "Microphone",
+            "zh": "机身麦克风"
+          },
+          "symbol": "mic",
+          "description": {
+            "en": "Enable the remote microphone and allow Bluetooth access. Install BlackHole 2ch and select it as the input for dictation. Hold the physical voice button to speak and release it to stop capturing audio. The Mac microphone works without the driver.",
+            "zh": "开启遥控器麦克风并允许蓝牙访问。安装 BlackHole 2ch，在听写设置中选择 BlackHole 2ch 作为输入，按住实体语音键说话，松开结束收音。使用 Mac 麦克风时可以跳过驱动安装。"
+          },
+          "status": {
+            "en": "Remote microphone supported in Infinite Remote 0.0.2 and later",
+            "zh": "无限遥控器 0.0.2 及以上支持机身收音"
+          }
+        },
+        {
+          "id": "usb-c",
+          "name": {
+            "en": "USB-C charging",
+            "zh": "USB-C 充电"
+          },
+          "symbol": "bolt",
+          "description": {
+            "en": "Charge the remote through its USB-C port.",
+            "zh": "通过机身的 USB-C 接口为遥控器充电。"
+          },
+          "status": {
+            "en": "Hardware present · On-device charging",
+            "zh": "硬件具备 · 机身充电"
+          }
+        }
+      ],
       "brand": {
         "id": "xiaomi",
         "name": {

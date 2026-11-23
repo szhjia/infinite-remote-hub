@@ -66,6 +66,12 @@ class PackageTests(unittest.TestCase):
         (self.folder / 'manifest.json').write_text(json.dumps(manifest))
         hub.validate(self.folder)
 
+    def test_capability_supported_since_must_be_a_canonical_app_version(self):
+        for value in ('0.2', '00.0.2', 2):
+            self.edit('manifest.json', lambda manifest: manifest['capabilities'][0].update(supportedSince=value))
+            with self.assertRaises(hub.InvalidPackage):
+                hub.validate(self.folder)
+
     def test_capability_status_is_optional_but_must_be_nonempty_text(self):
         original = json.loads((self.folder / 'manifest.json').read_text())
         for value in ({'en': 'Hardware present', 'zh': '硬件具备'}, None, '', '  ', True, 12, [], {}, {'zh': '硬件具备'}, {'en': ' '}):
@@ -99,7 +105,7 @@ class PackageTests(unittest.TestCase):
         new_layout = json.loads((self.folder / 'layout.json').read_text())
         self.assertEqual({key['id']: key['name']['en'] for key in new_layout['keys'] if key['id'] in ('ok', 'plus', 'minus')},
                          {'ok': 'OK', 'plus': 'Vol +', 'minus': 'Vol −'})
-        self.assertEqual(new['release'], '0.0.2')
+        self.assertEqual(new['release'], '0.0.3')
         for key in new_layout['keys']:
             self.assertEqual(set(key['name']), {'en', 'zh'})
             key['name'] = key['name']['zh']
@@ -420,7 +426,17 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(catalog['formatVersion'], 2)
         self.assertEqual(catalog['id'], 'infinite-remote-official')
         self.assertEqual(set(catalog['name']), {'en', 'zh'})
-        self.assertEqual(model['release'], '0.0.2')
+        self.assertEqual(model['release'], '0.0.3')
+        with zipfile.ZipFile(output / model['package']) as zipped:
+            manifest = json.loads(zipped.read(f"{model['id']}/manifest.json"))
+        self.assertEqual(model['capabilities'], manifest['capabilities'])
+        microphone = next(cap for cap in model['capabilities'] if cap['id'] == 'microphone')
+        self.assertEqual(microphone['supportedSince'], '0.0.2')
+        for lang, words in [('en', ('Bluetooth', 'BlackHole 2ch', 'physical voice button', 'Mac microphone')),
+                            ('zh', ('蓝牙', 'BlackHole 2ch', '实体语音键', 'Mac 麦克风'))]:
+            for word in words:
+                self.assertIn(word, microphone['description'][lang])
+            self.assertIn(microphone['supportedSince'], microphone['status'][lang])
         self.assertEqual(model['brand']['id'], 'xiaomi')
         for path in (model['preview'], model['brand']['logo'], model['package']):
             self.assertFalse(Path(path).is_absolute())
