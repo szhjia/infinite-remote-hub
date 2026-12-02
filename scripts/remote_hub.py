@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack, contextmanager
+import errno
 import hashlib
 import io
 import json
@@ -22,6 +24,11 @@ ID = re.compile(r"[a-z0-9][a-z0-9-]{0,62}\Z")
 RELEASE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\Z")
 SOURCE_ID = 'infinite-remote-official'
 SOURCE_NAME = {'en': 'Infinite Remote Hub', 'zh': '官方资源库'}
+OPTIONAL_PACKAGE_FILES = ('metadata.json', 'README.zh.md', 'README.en.md', 'SOURCE.md')
+MAX_LOCAL_ZIP_BYTES = 64 * 1024 * 1024
+MAX_SUBSCRIPTION_ZIP_BYTES = 32 * 1024 * 1024
+MAX_SUBSCRIPTION_CATALOG_BYTES = 2 * 1024 * 1024
+MAX_SUBSCRIPTION_MODELS = 1000
 
 
 class InvalidPackage(ValueError):
@@ -65,7 +72,8 @@ def action_valid(action, version=2):
     if version == 2 and name in {'openLink', 'chatBar', 'nextAgent'}:
         return False
     plain = {'openApp', 'chatBar', 'nextAgent', 'dictation', 'displaySleep', 'toggleDisplays',
-             'appleMenu', 'lockScreen', 'showDesktop', 'volumeUp', 'volumeDown', 'mediaChooser', 'appSwitcher'}
+             'appleMenu', 'lockScreen', 'showDesktop', 'volumeUp', 'volumeDown', 'mediaPlayPause',
+             'mediaChooser', 'appSwitcher'}
     if name in plain:
         return payload == {} and isinstance(payload, dict)
     if not isinstance(payload, dict) or set(payload) != {'_0'}:
@@ -144,10 +152,14 @@ def read_file(folder: Path, name: str, maximum=256 * 1024) -> bytes:
 
 
 def read_json(folder, name):
+    return parse_json(read_file(folder, name), name)
+
+
+def parse_json(data, name):
     def invalid_constant(value):
         raise InvalidPackage(f'Invalid JSON number: {value}')
     try:
-        return json.loads(read_file(folder, name), parse_constant=invalid_constant)
+        return json.loads(data, parse_constant=invalid_constant)
     except (ValueError, UnicodeError) as error:
         raise InvalidPackage(f'{name}: {error}') from error
 
@@ -265,7 +277,7 @@ def validate(folder: Path):
     require(len({(d['vendor'], d['product']) for d in devices}) == len(devices), 'Duplicate device IDs')
     capabilities = manifest.get('capabilities')
     require(isinstance(capabilities, list) and all(isinstance(c, dict) and identifier(c.get('id'))
-            and localized_text(c.get('name'), version) and isinstance(c.get('symbol'), str)
+            and localized_text(c.get('name'), version) and text(c.get('symbol'))
             and localized_text(c.get('description'), version)
             and (c.get('supportedSince') is None or release_valid(c['supportedSince']))
             and (c.get('status') is None or localized_text(c['status'], version)) for c in capabilities), 'Invalid capabilities')
@@ -370,21 +382,32 @@ def package_files(manifest):
     return sorted(set(names))
 
 
-def hashes(folder, names):
-    return {name: hashlib.sha256(read_file(folder, name, 16 * 1024 * 1024)).hexdigest() for name in sorted(names)}
+def package_resources(folder, manifest):
+    limits = {name: 256 * 1024 for name in ('manifest.json', 'layout.json', 'inputs.json', 'metadata.json')}
+    if (logo := manifest.get('brand', {}).get('logo')) is not None:
+        limits[logo] = 4 * 1024 * 1024
+    names = set(package_files(manifest))
+    for name in OPTIONAL_PACKAGE_FILES:
+        path = folder / name
+        if path.exists() or path.is_symlink():
+            names.add(name)
+    return {name: read_file(folder, name, limits.get(name, 16 * 1024 * 1024)) for name in sorted(names)}
 
 
-def archive(folder, manifest):
+def archive_resources(model_id, resources, maximum=MAX_LOCAL_ZIP_BYTES):
     output = io.BytesIO()
-    names = package_files(manifest) + ['metadata.json', 'README.zh.md', 'README.en.md', 'SOURCE.md']
     with zipfile.ZipFile(output, 'w', compression=zipfile.ZIP_STORED) as zipped:
-        for name in sorted(set(names)):
-            data = read_file(folder, name, 16 * 1024 * 1024)
-            entry = zipfile.ZipInfo(f"{manifest['id']}/{name}", date_time=(1980, 1, 1, 0, 0, 0))
+        for name, data in resources.items():
+            entry = zipfile.ZipInfo(f'{model_id}/{name}', date_time=(1980, 1, 1, 0, 0, 0))
             entry.create_system = 3
             entry.external_attr = 0o100644 << 16
             zipped.writestr(entry, data)
+    require(output.tell() <= maximum, f'ZIP for {model_id} exceeds {maximum // (1024 * 1024)} MiB')
     return output.getvalue()
+
+
+def archive(folder, manifest):
+    return archive_resources(manifest['id'], package_resources(folder, manifest))
 
 
 def write_atomic(path, data):
@@ -398,36 +421,118 @@ def write_atomic(path, data):
         temporary.unlink(missing_ok=True)
 
 
-def export_web(output, models):
-    result = {'formatVersion': 2, 'id': SOURCE_ID, 'name': SOURCE_NAME, 'models': []}
+def source_model(folder, manifest, stage):
+    resources = package_resources(folder, manifest)
+    model_id = manifest['id']
+    require('metadata.json' in resources, f'{model_id}: missing metadata.json for subscription export')
+    metadata = parse_json(resources['metadata.json'], f'{model_id}/metadata.json')
+    require(isinstance(metadata, dict) and metadata.get('id') == model_id, f'{model_id}: invalid metadata ID')
+    for key in ('name', 'summary', 'setup', 'limitations'):
+        require(isinstance(metadata.get(key), dict), f'{model_id}: missing metadata field {key}')
+        for language in ('zh', 'en'):
+            value = metadata[key].get(language)
+            if key in ('name', 'summary'):
+                valid = text(value) and len(value) <= 4096
+            else:
+                valid = isinstance(value, list) and value and all(text(line) for line in value)
+            require(valid, f'{model_id}: missing or invalid {language} metadata field {key}')
+        if key in ('name', 'summary'):
+            require(localized_text(metadata[key], 2), f'{model_id}: invalid metadata translations for {key}')
+
+    release = manifest.get('release', '0.0.0')
+    package_name = f'packages/{model_id}-{release}.zip'
+    asset_directory = f'assets/{model_id}/{release}'
+    preview = f'{asset_directory}/front.png'
+    package = archive_resources(model_id, resources, MAX_SUBSCRIPTION_ZIP_BYTES)
+    assets = {package_name: package, preview: resources[manifest['front']]}
+    model = {**metadata, 'release': release, 'devices': manifest['devices'], 'preview': preview,
+             'package': package_name, 'packageSHA256': hashlib.sha256(package).hexdigest(),
+             'sourceSHA256': {name: hashlib.sha256(data).hexdigest() for name, data in resources.items()}}
+    if manifest['version'] == 2:
+        model.update(name={**metadata['name'], **manifest['name']},
+                     summary={**metadata['summary'], **manifest['summary']}, capabilities=manifest['capabilities'])
+    if (brand := manifest.get('brand')) is not None:
+        model['brand'] = {**brand, 'name': {'en': brand['name']} if isinstance(brand['name'], str) else brand['name']}
+        if (logo := brand.get('logo')) is not None:
+            exported_logo = f'{asset_directory}/brand.png'
+            assets[exported_logo] = resources[logo]
+            model['brand']['logo'] = exported_logo
+    if stage is not None:
+        for name, data in assets.items():
+            write_atomic(stage / name, data)
+    return model
+
+
+def prepare_source_catalog(models, stage=None):
+    entries = []
     for folder, manifest in models:
-        metadata = read_json(folder, 'metadata.json')
-        require(isinstance(metadata, dict) and metadata.get('id') == manifest['id'], 'Invalid web metadata ID')
-        for key in ('name', 'summary', 'setup', 'limitations'):
-            require(isinstance(metadata.get(key), dict), f'Missing metadata: {key}')
-            for language in ('zh', 'en'):
-                value = metadata[key].get(language)
-                require(text(value) if key in ('name', 'summary') else isinstance(value, list) and value and all(text(v) for v in value),
-                        f'Missing {language} metadata: {key}')
-        package = archive(folder, manifest)
-        package_name = f"packages/{manifest['id']}.zip"
-        write_atomic(output / package_name, package)
-        preview = f"assets/{manifest['id']}/front.png"
-        write_atomic(output / preview, read_file(folder, manifest['front'], 16 * 1024 * 1024))
-        model = {**metadata, 'release': manifest.get('release', '0.0.0'), 'devices': manifest['devices'],
-                 'preview': preview, 'package': package_name,
-                 'packageSHA256': hashlib.sha256(package).hexdigest(),
-                 'sourceSHA256': hashes(folder, package_files(manifest) + ['metadata.json', 'README.zh.md', 'README.en.md', 'SOURCE.md'])}
-        if manifest['version'] == 2:
-            model.update(name=manifest['name'], summary=manifest['summary'], capabilities=manifest['capabilities'])
-        if manifest.get('brand') is not None:
-            model['brand'] = dict(manifest['brand'])
-            if manifest['brand'].get('logo') is not None:
-                logo = f"assets/{manifest['id']}/brand.png"
-                write_atomic(output / logo, read_file(folder, manifest['brand']['logo'], 4 * 1024 * 1024))
-                model['brand']['logo'] = logo
-        result['models'].append(model)
-    write_atomic(output / 'catalog.json', (json.dumps(result, ensure_ascii=False, indent=2) + '\n').encode())
+        require(len(entries) < MAX_SUBSCRIPTION_MODELS, 'Subscription catalog has too many models')
+        entries.append(source_model(folder, manifest, stage))
+    catalog = {'formatVersion': 2, 'id': SOURCE_ID, 'name': SOURCE_NAME, 'models': entries}
+    data = (json.dumps(catalog, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
+    require(len(data) <= MAX_SUBSCRIPTION_CATALOG_BYTES, 'Subscription catalog exceeds 2 MiB')
+    return data
+
+
+def require_unchanged_asset(staged, destination, relative):
+    require(not destination.is_symlink() and destination.is_file() and staged.read_bytes() == destination.read_bytes(),
+            f'Resource differs at {relative}; use a new model release')
+
+
+@contextmanager
+def lock_export(output):
+    if os.name == 'nt':
+        # On Windows rename already fails when another exporter installs the destination first.
+        yield
+        return
+
+    import fcntl
+
+    with ExitStack() as descriptors:
+        def lock(directory):
+            descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+            descriptors.callback(os.close, descriptor)
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+
+        try:
+            lock(output)
+        except OSError as error:
+            if error.errno not in {errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS}:
+                raise
+            # Export locally even when a volume cannot lock directories. Keep the lock outside the snapshot.
+            lock(Path('/tmp'))
+        yield
+
+
+def export_web(output, models):
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.hub-export-', dir=output) as directory:
+        stage = Path(directory)
+        data = prepare_source_catalog(models, stage)
+        assets = sorted(path.relative_to(stage) for path in stage.rglob('*') if path.is_file())
+        catalog = stage / 'catalog.json'
+        catalog.write_bytes(data)
+        with lock_export(output):
+            missing = []
+            for relative in assets:
+                destination = output / relative
+                require(not any((output / parent).is_symlink() for parent in relative.parents),
+                        f'Export output must not use symlink paths: {relative}')
+                if destination.exists() or destination.is_symlink():
+                    require_unchanged_asset(stage / relative, destination, relative)
+                else:
+                    missing.append(relative)
+
+            # The private stage is already on the output volume. Readers see complete files before the catalog changes.
+            for relative in missing:
+                staged = stage / relative
+                destination = output / relative
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    staged.rename(destination)
+                except FileExistsError:
+                    require_unchanged_asset(staged, destination, relative)
+            catalog.replace(output / 'catalog.json')
 
 
 def sync_app(app, models, write=False):
@@ -465,14 +570,16 @@ def sync_app(app, models, write=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
-    sub.add_parser('validate')
+    sub.add_parser('validate', help='Preflight the maintained models for packing and subscription export')
     pack = sub.add_parser('pack'); pack.add_argument('--output', type=Path, required=True)
     export = sub.add_parser('export-web', aliases=['export-source']); export.add_argument('--output', type=Path, required=True)
     sync = sub.add_parser('sync-app'); sync.add_argument('--app', type=Path, required=True); sync.add_argument('--write', action='store_true')
     args = parser.parse_args()
     try:
         models = model_folders()
-        if args.command == 'pack':
+        if args.command == 'validate':
+            prepare_source_catalog(models)
+        elif args.command == 'pack':
             for folder, manifest in models:
                 write_atomic(args.output / f"{manifest['id']}.zip", archive(folder, manifest))
         elif args.command in ('export-web', 'export-source'):

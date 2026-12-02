@@ -16,6 +16,8 @@ python3 -m unittest discover -s tests -v
 
 A ZIP contains one model folder with manifest/layout/input JSON, its front PNG, an optional brand PNG and guides. New app installations have no bundled remotes. Install Xiaomi from the resource library or import the ZIP directly. Updates require a higher release owned by the same source; another source cannot replace an installed model. Existing user mappings remain separate. `metadata.json` supplies bilingual setup and limitations for the source and website.
 
+`validate` preflights the maintained models and bilingual metadata for subscription and website export. `pack` builds local installable ZIPs and includes guides and metadata when present.
+
 ## Explicit Synchronization
 
 ```sh
@@ -30,6 +32,16 @@ python3 scripts/remote_hub.py export-web --output /absolute/path/to/website/publ
 ```
 
 Do not connect the repositories through symlinks, submodules, or implicit sibling paths. After updating a model, validate and test it first, then synchronize explicitly and inspect the target repository's diff. Packaging fixes order, timestamps, and permissions so identical content produces identical SHA256 hashes. Referenced resources reject symlinks and path traversal. Export is local and explicit; it never publishes or creates a remote. The official subscription URL is `https://raw.githubusercontent.com/szhjia/infinite-remote-hub/main/catalog.json`; publication is a separate authorized operation: verify the export, commit and push catalog.json/packages/assets to the public hub repository, then check the public index and package hashes. A local export alone is not proof that the subscription is live. See [PROTOCOL.md](PROTOCOL.md) for exact package and source contracts.
+
+Export into the existing source or website snapshot to retain files referenced by older catalogs. The unversioned Xiaomi ZIP at `packages/xiaomi-2-pro.zip` keeps the bytes published as `0.0.2`. Use the versioned package path from the new catalog for each subsequent release.
+
+Before publishing, run the App contract tests from the App checkout with the absolute path to this repository's contract fixture and the Xiaomi ZIP path from the exported catalog. After changing the shared cases, copy the fixture explicitly to `Tests/RemoteDeskTests/Fixtures/package-contract.json` in the App checkout. Run the website checks against the explicitly exported website snapshot.
+
+```sh
+REMOTE_HUB_CONTRACT_PATH=/absolute/path/to/hub/tests/fixtures/package-contract.json \
+REMOTE_HUB_PACKAGE_PATH='/absolute/path/to/source/packages/xiaomi-2-pro-<release>.zip' \
+swift test --filter 'hubPackageUsesExistingModelReader|hubAndAppEnforceSharedManifestCases|updatedHubMicrophoneGuidance'
+```
 
 ## Model Guides and Provenance
 

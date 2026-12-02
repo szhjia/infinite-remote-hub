@@ -16,6 +16,8 @@ python3 -m unittest discover -s tests -v
 
 ZIP 内为单个型号文件夹，包含 manifest/layout/inputs JSON、正面 PNG、可选品牌 PNG 及说明。新安装的应用不内置真实型号，从资源库安装或直接导入 ZIP。同一来源只能用更高 release 更新型号；其他来源不能覆盖已安装型号。用户映射独立保存。`metadata.json` 为订阅源和官网提供中英设置步骤及限制。
 
+`validate` 会按订阅源和官网导出的要求预检型号资源和中英元数据。`pack` 生成可本地导入的 ZIP，并将已有的说明和元数据一并打包。
+
 ## 显式同步
 
 ```sh
@@ -30,6 +32,16 @@ python3 scripts/remote_hub.py export-web --output /absolute/path/to/website/publ
 ```
 
 不要通过软链接、子模块或隐式相邻路径连接仓库。更新型号后先校验与测试，再显式同步并检查目标仓差异。打包固定顺序、时间和权限，相同内容产生相同 SHA256。引用的资源不允许软链接或路径穿越。导出仅写入明确目标，不发布、不创建远端。官方订阅地址为 `https://raw.githubusercontent.com/szhjia/infinite-remote-hub/main/catalog.json`；发布是独立授权操作：校验导出后，将 catalog.json、packages、assets 提交并推送到公开 hub 仓库，再检查公开目录与资源包哈希。本地导出完成不代表订阅已上线。具体协议见 [PROTOCOL.md](PROTOCOL.md)。
+
+导出到现有订阅源或官网快照目录，以保留旧目录仍引用的文件。无版本号的小米 ZIP `packages/xiaomi-2-pro.zip` 保留已发布的 `0.0.2` 原始字节。后续型号 release 使用新目录声明的版本化下载路径。
+
+发布前，在 App 仓库运行下方契约测试，传入本仓样例文件的绝对路径，并使用导出目录中声明的小米型号 ZIP。更新共享样例时，显式复制到 App 仓库的 `Tests/RemoteDeskTests/Fixtures/package-contract.json`。官网检查使用显式导出的官网快照。
+
+```sh
+REMOTE_HUB_CONTRACT_PATH=/absolute/path/to/hub/tests/fixtures/package-contract.json \
+REMOTE_HUB_PACKAGE_PATH='/absolute/path/to/source/packages/xiaomi-2-pro-<release>.zip' \
+swift test --filter 'hubPackageUsesExistingModelReader|hubAndAppEnforceSharedManifestCases|updatedHubMicrophoneGuidance'
+```
 
 ## 型号说明与来源
 

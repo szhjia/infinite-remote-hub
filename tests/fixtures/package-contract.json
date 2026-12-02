@@ -1,0 +1,69 @@
+[
+  {
+    "id": "media-play-pause",
+    "accepts": true,
+    "manifest": {
+      "defaults": {
+        "ok": {
+          "mediaPlayPause": {}
+        }
+      }
+    }
+  },
+  {
+    "id": "legacy-media-play-pause",
+    "accepts": true,
+    "manifest": {
+      "version": 1,
+      "defaults": {
+        "ok": {
+          "mediaPlayPause": {}
+        }
+      }
+    }
+  },
+  {
+    "id": "host-action-as-package-default",
+    "accepts": false,
+    "manifest": {
+      "defaults": {
+        "ok": {
+          "openFinder": {}
+        }
+      }
+    }
+  },
+  {
+    "id": "empty-capability-symbol",
+    "accepts": false,
+    "capabilitySymbol": ""
+  },
+  {
+    "id": "blank-capability-symbol",
+    "accepts": false,
+    "capabilitySymbol": " \t "
+  },
+  {
+    "id": "declared-behavior",
+    "accepts": true,
+    "manifest": {
+      "behavior": {
+        "deferredKeys": [
+          "power"
+        ],
+        "consumesContextMenu": false
+      }
+    }
+  },
+  {
+    "id": "unknown-behavior-field",
+    "accepts": false,
+    "manifest": {
+      "behavior": {
+        "deferedKeys": [
+          "power"
+        ]
+      }
+    }
+  }
+]

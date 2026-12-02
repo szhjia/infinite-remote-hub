@@ -11,13 +11,13 @@
   "setup": {
     "zh": [
       "在 macOS 系统设置的蓝牙页面配对遥控器。",
-      "允许无限遥控器使用输入监控；模拟快捷键还需要辅助功能。",
+      "先授予无限遥控器「辅助功能」权限。如果引导仍提示需要「输入监控」，再授权并回到应用重新检查。",
       "在应用中选择设备并检查按键映射。",
       "如需 ChatGPT 听写，将 ChatGPT 听写快捷键设为 F5。"
     ],
     "en": [
       "Pair the remote in macOS System Settings → Bluetooth.",
-      "Allow Input Monitoring for Infinite Remote; simulated shortcuts also require Accessibility.",
+      "Allow Accessibility for Infinite Remote first. If setup still asks for Input Monitoring, grant it and return to the app to recheck.",
       "Select the device in the app and check its button mappings.",
       "For ChatGPT dictation, set the ChatGPT dictation shortcut to F5."
     ]

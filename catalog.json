@@ -19,13 +19,13 @@
       "setup": {
         "zh": [
           "在 macOS 系统设置的蓝牙页面配对遥控器。",
-          "允许无限遥控器使用输入监控；模拟快捷键还需要辅助功能。",
+          "先授予无限遥控器「辅助功能」权限。如果引导仍提示需要「输入监控」，再授权并回到应用重新检查。",
           "在应用中选择设备并检查按键映射。",
           "如需 ChatGPT 听写，将 ChatGPT 听写快捷键设为 F5。"
         ],
         "en": [
           "Pair the remote in macOS System Settings → Bluetooth.",
-          "Allow Input Monitoring for Infinite Remote; simulated shortcuts also require Accessibility.",
+          "Allow Accessibility for Infinite Remote first. If setup still asks for Input Monitoring, grant it and return to the app to recheck.",
           "Select the device in the app and check its button mappings.",
           "For ChatGPT dictation, set the ChatGPT dictation shortcut to F5."
         ]
@@ -42,26 +42,26 @@
           "Install this model from the library or import its ZIP; updates require a higher release from the same source."
         ]
       },
-      "release": "0.0.3",
+      "release": "0.0.4",
       "devices": [
         {
           "vendor": 10007,
           "product": 12984
         }
       ],
-      "preview": "assets/xiaomi-2-pro/front.png",
-      "package": "packages/xiaomi-2-pro.zip",
-      "packageSHA256": "7b6f63e562d082783baab9e4eff4597ab766db1a7891e1fbb6f9724144625360",
+      "preview": "assets/xiaomi-2-pro/0.0.4/front.png",
+      "package": "packages/xiaomi-2-pro-0.0.4.zip",
+      "packageSHA256": "5beedbd9e9a092ecd4f45e3bf81f22900e7c15b48138d9774c1308130162d462",
       "sourceSHA256": {
-        "README.en.md": "7a7d61c5a03f4392965bc217515218aee03f0e51b3e4f2b981b9159557a6ae41",
-        "README.zh.md": "7578c1bda938f2ee4d4f9a652d3d7027a0af8301f2e1429d275679a35b9f9ecc",
+        "README.en.md": "7d3ff01a4c5af620a4d214499bef809b5049ee34a7926cea5d78c347143255e9",
+        "README.zh.md": "fce6ce0eb854257a921bba25013d43a3bded3d1e2191287775da1a86dce6f518",
         "SOURCE.md": "ed3d9c8ec3896c6805437a4ccc757c41f1b0082ff9643866257e76a3ebecd8e7",
         "brand.png": "cbd7602e878c987180cbb14e86aa241541e3523e85362e1ac0bc7b896f93ea65",
         "front.png": "981bd8a7144d27d8a4cd3706843b4f2d2641450ce9eb27a563f7c6541b94b221",
         "inputs.json": "ed9456f2bdddaeb4269f12f12bc65cf2309a4a406ed59740d77af020c24a03da",
         "layout.json": "869231cb1f6479f882af5d71f4f0a3ed4fd74b08f4024ec9f234cd217df13a59",
-        "manifest.json": "4414f67836458e05b5a9f973c3bbf0b74faa2c95058424d733291089aa1284ff",
-        "metadata.json": "6ffb1b8333586cb0e178d6a90bbcd09a2ed6cebcba16bb156d7c1b2c6a867d7f"
+        "manifest.json": "75f7ebdeabc5a18f5bdec665a497eb9c13e5d7c8dd1ff340b636e8dd3af21994",
+        "metadata.json": "d39d879976bc91216029d833e73c3bb7dcbc5f4791b456a86393320317287988"
       },
       "capabilities": [
         {
@@ -120,7 +120,7 @@
           "en": "Xiaomi",
           "zh": "小米"
         },
-        "logo": "assets/xiaomi-2-pro/brand.png"
+        "logo": "assets/xiaomi-2-pro/0.0.4/brand.png"
       }
     }
   ]

@@ -63,7 +63,7 @@
       }
     }
   ],
-  "release": "0.0.3",
+  "release": "0.0.4",
   "summary": {
     "zh": "已适配的蓝牙遥控器，可用于应用切换、媒体选择和常用 Mac 操作。",
     "en": "A supported Bluetooth remote for app switching, media selection, and everyday Mac actions."

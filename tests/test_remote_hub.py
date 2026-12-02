@@ -1,13 +1,18 @@
+from concurrent.futures import ThreadPoolExecutor
 import copy
+import errno
+import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import struct
 import tempfile
+from threading import Barrier
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -18,7 +23,13 @@ spec = importlib.util.spec_from_file_location('hub', SCRIPT)
 hub = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(hub)
 SOURCE = SCRIPT.parents[1] / 'models/xiaomi-2-pro'
-LEGACY = SCRIPT.parents[1] / 'tests/fixtures/v1/xiaomi-2-pro'
+FIXTURES = SCRIPT.parents[1] / 'tests/fixtures'
+LEGACY = FIXTURES / 'v1/xiaomi-2-pro'
+
+
+def next_release(release):
+    major, minor, patch = map(int, release.split('.'))
+    return f'{major}.{minor}.{patch + 1}'
 
 
 class PackageTests(unittest.TestCase):
@@ -26,7 +37,7 @@ class PackageTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
-        self.folder = self.root / 'xiaomi-2-pro'
+        self.folder = self.root / 'models/xiaomi-2-pro'
         shutil.copytree(SOURCE, self.folder)
 
     def edit(self, filename, update):
@@ -34,6 +45,12 @@ class PackageTests(unittest.TestCase):
         value = json.loads(path.read_text())
         update(value)
         path.write_text(json.dumps(value))
+
+    def run_authoring_cli(self, *arguments):
+        script = self.root / 'scripts' / SCRIPT.name
+        script.parent.mkdir(exist_ok=True)
+        shutil.copyfile(SCRIPT, script)
+        return subprocess.run([sys.executable, str(script), *arguments], text=True, capture_output=True, check=False)
 
     def test_existing_model_has_expected_identity_and_dimensions(self):
         manifest = hub.validate(self.folder)
@@ -105,7 +122,7 @@ class PackageTests(unittest.TestCase):
         new_layout = json.loads((self.folder / 'layout.json').read_text())
         self.assertEqual({key['id']: key['name']['en'] for key in new_layout['keys'] if key['id'] in ('ok', 'plus', 'minus')},
                          {'ok': 'OK', 'plus': 'Vol +', 'minus': 'Vol −'})
-        self.assertEqual(new['release'], '0.0.3')
+        self.assertGreater(tuple(map(int, new['release'].split('.'))), (0, 0, 0))
         for key in new_layout['keys']:
             self.assertEqual(set(key['name']), {'en', 'zh'})
             key['name'] = key['name']['zh']
@@ -115,7 +132,7 @@ class PackageTests(unittest.TestCase):
                 self.assertTrue(old_plus.pop('longPress'))
         self.assertEqual(new_layout, old_layout)
         self.assertEqual(new['brand']['name'], {'en': 'Xiaomi', 'zh': '小米'})
-        self.assertEqual(hub.hashes(self.folder, ['brand.png'])['brand.png'],
+        self.assertEqual(hashlib.sha256((self.folder / 'brand.png').read_bytes()).hexdigest(),
                          'cbd7602e878c987180cbb14e86aa241541e3523e85362e1ac0bc7b896f93ea65')
         self.assertEqual(hub.png_dimensions((self.folder / 'brand.png').read_bytes()), (196, 196))
 
@@ -222,6 +239,22 @@ class PackageTests(unittest.TestCase):
             self.edit('manifest.json', lambda m: m.update(behavior=value))
             with self.subTest(value=value), self.assertRaisesRegex(hub.InvalidPackage, 'behavior'):
                 hub.validate(self.folder)
+
+    def test_shared_package_contract_cases(self):
+        original = json.loads((self.folder / 'manifest.json').read_text())
+        cases = json.loads((FIXTURES / 'package-contract.json').read_text())
+        for case in cases:
+            manifest = copy.deepcopy(original)
+            manifest.update(case.get('manifest', {}))
+            if 'capabilitySymbol' in case:
+                manifest['capabilities'][0]['symbol'] = case['capabilitySymbol']
+            (self.folder / 'manifest.json').write_text(json.dumps(manifest))
+            with self.subTest(case=case['id']):
+                if case['accepts']:
+                    self.assertEqual(hub.validate(self.folder), manifest)
+                else:
+                    with self.assertRaises(hub.InvalidPackage):
+                        hub.validate(self.folder)
 
     def test_brand_logo_requires_a_safe_regular_png(self):
         path = self.folder / 'manifest.json'
@@ -415,7 +448,65 @@ class PackageTests(unittest.TestCase):
             archive.extractall(destination)
         restored = destination / 'xiaomi-2-pro'
         self.assertEqual(hub.validate(restored), manifest)
-        self.assertEqual(hub.hashes(restored, hub.package_files(manifest)), hub.hashes(self.folder, hub.package_files(manifest)))
+        for name in hub.package_files(manifest):
+            self.assertEqual((restored / name).read_bytes(), (self.folder / name).read_bytes())
+
+    def test_legacy_package_without_optional_publication_files_round_trips(self):
+        manifest = hub.validate(LEGACY)
+        with zipfile.ZipFile(io.BytesIO(hub.archive(LEGACY, manifest))) as archive:
+            self.assertEqual(archive.namelist(), [f"xiaomi-2-pro/{name}" for name in hub.package_files(manifest)])
+            archive.extractall(self.root / 'extracted')
+        self.assertEqual(hub.validate(self.root / 'extracted/xiaomi-2-pro'), manifest)
+
+    def test_missing_optional_guides_do_not_block_preflight_pack_or_export(self):
+        for name in ('README.zh.md', 'README.en.md', 'SOURCE.md'):
+            (self.folder / name).unlink()
+        packed = self.root / 'packed'
+        source = self.root / 'source'
+        for args in [('validate',), ('pack', '--output', str(packed)),
+                     ('export-source', '--output', str(source))]:
+            result = self.run_authoring_cli(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+        model = json.loads((source / 'catalog.json').read_text())['models'][0]
+        zip_bytes = (packed / 'xiaomi-2-pro.zip').read_bytes()
+        self.assertEqual(zip_bytes, (source / model['package']).read_bytes())
+        with zipfile.ZipFile(io.BytesIO(zip_bytes)) as archive:
+            self.assertIn('xiaomi-2-pro/metadata.json', archive.namelist())
+            self.assertNotIn('xiaomi-2-pro/README.en.md', archive.namelist())
+        self.assertNotIn('SOURCE.md', model['sourceSHA256'])
+
+    def test_authoring_preflight_rejects_unpublishable_metadata_but_allows_local_pack(self):
+        original = (self.folder / 'metadata.json').read_bytes()
+        cases = [('missing', 'missing metadata.json'), ('monolingual', 'zh metadata field setup')]
+        for kind, error in cases:
+            with self.subTest(kind=kind):
+                if kind == 'missing':
+                    (self.folder / 'metadata.json').unlink()
+                else:
+                    (self.folder / 'metadata.json').write_bytes(original)
+                    self.edit('metadata.json', lambda metadata: metadata['setup'].pop('zh'))
+
+                source = self.root / 'source'
+                for args in [('validate',), ('export-source', '--output', str(source))]:
+                    result = self.run_authoring_cli(*args)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(error, result.stderr)
+                    self.assertFalse((source / 'catalog.json').exists())
+
+                result = self.run_authoring_cli('pack', '--output', str(self.root / 'packed'))
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_source_preflight_applies_app_download_limits(self):
+        manifest = hub.validate(self.folder)
+        models = [(self.folder, manifest)]
+        archive = hub.archive(self.folder, manifest)
+        with patch.object(hub, 'MAX_SUBSCRIPTION_ZIP_BYTES', len(archive) - 1):
+            with self.assertRaisesRegex(hub.InvalidPackage, 'ZIP for xiaomi-2-pro exceeds'):
+                hub.prepare_source_catalog(models)
+        with patch.object(hub, 'MAX_SUBSCRIPTION_CATALOG_BYTES', 1):
+            with self.assertRaisesRegex(hub.InvalidPackage, 'Subscription catalog exceeds'):
+                hub.prepare_source_catalog(models)
 
     def test_web_export_includes_bilingual_content_and_verifiable_hashes(self):
         output = self.root / 'web'
@@ -426,9 +517,15 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(catalog['formatVersion'], 2)
         self.assertEqual(catalog['id'], 'infinite-remote-official')
         self.assertEqual(set(catalog['name']), {'en', 'zh'})
-        self.assertEqual(model['release'], '0.0.3')
+        release = models[0][1]['release']
+        self.assertEqual(model['release'], release)
+        self.assertEqual(model['package'], f'packages/xiaomi-2-pro-{release}.zip')
+        self.assertEqual(model['preview'], f'assets/xiaomi-2-pro/{release}/front.png')
+        self.assertEqual(model['brand']['logo'], f'assets/xiaomi-2-pro/{release}/brand.png')
         with zipfile.ZipFile(output / model['package']) as zipped:
             manifest = json.loads(zipped.read(f"{model['id']}/manifest.json"))
+            for name, digest in model['sourceSHA256'].items():
+                self.assertEqual(hashlib.sha256(zipped.read(f"{model['id']}/{name}")).hexdigest(), digest)
         self.assertEqual(model['capabilities'], manifest['capabilities'])
         microphone = next(cap for cap in model['capabilities'] if cap['id'] == 'microphone')
         self.assertEqual(microphone['supportedSince'], '0.0.2')
@@ -444,11 +541,151 @@ class PackageTests(unittest.TestCase):
             self.assertTrue((output / path).is_file())
         self.assertEqual((output / model['brand']['logo']).read_bytes(), (self.folder / 'brand.png').read_bytes())
         self.assertEqual(set(model['name']), {'zh', 'en'})
-        self.assertEqual(model['sourceSHA256']['inputs.json'], hub.hashes(self.folder, ['inputs.json'])['inputs.json'])
-        self.assertEqual(model['packageSHA256'], hub.hashlib.sha256((output / model['package']).read_bytes()).hexdigest())
+        self.assertEqual(model['sourceSHA256']['inputs.json'],
+                         hashlib.sha256((self.folder / 'inputs.json').read_bytes()).hexdigest())
+        self.assertEqual(model['packageSHA256'], hashlib.sha256((output / model['package']).read_bytes()).hexdigest())
         before = (output / 'catalog.json').read_bytes()
         hub.export_web(output, models)
         self.assertEqual(before, (output / 'catalog.json').read_bytes())
+
+    def test_export_uses_metadata_for_languages_omitted_from_package_titles(self):
+        metadata = json.loads((self.folder / 'metadata.json').read_text())
+        self.edit('manifest.json', lambda manifest: manifest.update(
+            name={'en': 'Manifest name'}, summary={'en': 'Manifest summary'}))
+        output = self.root / 'web'
+        hub.export_web(output, [(self.folder, hub.validate(self.folder))])
+        model = json.loads((output / 'catalog.json').read_text())['models'][0]
+        self.assertEqual(model['name'], {'en': 'Manifest name', 'zh': metadata['name']['zh']})
+        self.assertEqual(model['summary'], {'en': 'Manifest summary', 'zh': metadata['summary']['zh']})
+
+    def test_new_release_keeps_the_archive_and_assets_from_previous_catalogs(self):
+        output = self.root / 'web'
+        initial_manifest = hub.validate(self.folder)
+        legacy_package = output / 'packages/xiaomi-2-pro.zip'
+        legacy_package.parent.mkdir(parents=True)
+        # The public 0.0.2 catalog used this URL before versioned exports.
+        legacy_bytes = (hub.ROOT / 'packages/xiaomi-2-pro.zip').read_bytes()
+        self.assertEqual(hashlib.sha256(legacy_bytes).hexdigest(),
+                         '75173fe4e53f82a977418fdd929d449dac0b1474c06fafcb893184ff24ae6426')
+        legacy_package.write_bytes(legacy_bytes)
+        legacy_front = output / 'assets/xiaomi-2-pro/front.png'
+        legacy_front.parent.mkdir(parents=True)
+        legacy_front.write_bytes((self.folder / 'front.png').read_bytes())
+
+        hub.export_web(output, [(self.folder, initial_manifest)])
+        previous = json.loads((output / 'catalog.json').read_text())['models'][0]
+        paths = [previous['package'], previous['preview'], previous['brand']['logo']]
+        previous_bytes = [(output / name).read_bytes() for name in paths]
+        release = next_release(previous['release'])
+        self.edit('manifest.json', lambda manifest: manifest.update(release=release))
+        hub.export_web(output, [(self.folder, hub.validate(self.folder))])
+        current = json.loads((output / 'catalog.json').read_text())['models'][0]
+
+        self.assertEqual(current['package'], f'packages/xiaomi-2-pro-{release}.zip')
+        self.assertEqual(current['preview'], f'assets/xiaomi-2-pro/{release}/front.png')
+        self.assertNotEqual(current['packageSHA256'], previous['packageSHA256'])
+        self.assertEqual([(output / name).read_bytes() for name in paths], previous_bytes)
+        self.assertEqual(legacy_package.read_bytes(), legacy_bytes)
+        self.assertEqual(legacy_front.read_bytes(), previous_bytes[1])
+
+    def test_export_refuses_to_change_existing_release_files(self):
+        output = self.root / 'web'
+        hub.export_web(output, [(self.folder, hub.validate(self.folder))])
+        before = {path.relative_to(output): path.read_bytes() for path in output.rglob('*') if path.is_file()}
+        guide = self.folder / 'README.en.md'
+        guide.write_text(guide.read_text() + '\nGuide revision.\n')
+
+        with self.assertRaisesRegex(hub.InvalidPackage, 'use a new model release'):
+            hub.export_web(output, [(self.folder, hub.validate(self.folder))])
+
+        after = {path.relative_to(output): path.read_bytes() for path in output.rglob('*') if path.is_file()}
+        self.assertEqual(after, before)
+
+    def test_export_publishes_without_hard_link_support(self):
+        output = self.root / 'web'
+        original_manifest = hub.validate(self.folder)
+        with patch.object(os, 'link', side_effect=OSError(errno.ENOTSUP, 'Hard links are unavailable')):
+            hub.export_web(output, [(self.folder, original_manifest)])
+            original = json.loads((output / 'catalog.json').read_text())['models'][0]
+            original_zip = (output / original['package']).read_bytes()
+            release = next_release(original['release'])
+            self.edit('manifest.json', lambda manifest: manifest.update(release=release))
+            hub.export_web(output, [(self.folder, hub.validate(self.folder))])
+            hub.export_web(output, [(self.folder, hub.validate(self.folder))])
+
+        current = json.loads((output / 'catalog.json').read_text())['models'][0]
+        self.assertEqual(current['release'], release)
+        self.assertEqual((output / original['package']).read_bytes(), original_zip)
+        self.assertEqual(hashlib.sha256((output / current['package']).read_bytes()).hexdigest(), current['packageSHA256'])
+
+    @unittest.skipIf(os.name == 'nt', 'Tests Unix directory locking')
+    def test_concurrent_exports_use_local_lock_when_output_cannot_lock(self):
+        import fcntl
+
+        output = self.root / 'web'
+        output.mkdir()
+        output_stat = output.stat()
+        competing_folder = self.root / 'competing-model'
+        shutil.copytree(self.folder, competing_folder)
+        guide = competing_folder / 'README.en.md'
+        guide.write_text(guide.read_text() + '\nDifferent bytes at the same release.\n')
+        barrier = Barrier(2)
+        prepare = hub.prepare_source_catalog
+        flock = fcntl.flock
+
+        def prepare_together(*args):
+            result = prepare(*args)
+            barrier.wait(timeout=10)
+            return result
+
+        def cannot_lock_output(descriptor, operation):
+            if os.path.samestat(os.fstat(descriptor), output_stat):
+                raise OSError(errno.ENOTSUP, 'Output filesystem does not support directory locking')
+            flock(descriptor, operation)
+
+        def export(folder):
+            try:
+                hub.export_web(output, [(folder, hub.validate(folder))])
+            except hub.InvalidPackage as error:
+                self.assertIn('use a new model release', str(error))
+                return False
+            return True
+
+        with (patch.object(hub, 'prepare_source_catalog', prepare_together),
+              patch.object(fcntl, 'flock', cannot_lock_output),
+              ThreadPoolExecutor(max_workers=2) as exports):
+            folders = [self.folder, competing_folder]
+            results = list(exports.map(export, folders))
+
+        self.assertEqual(results.count(True), 1)
+        winner = folders[results.index(True)]
+        catalog = json.loads((output / 'catalog.json').read_text())['models'][0]
+        self.assertEqual((output / catalog['package']).read_bytes(), hub.archive(winner, hub.validate(winner)))
+
+    def test_catalog_replace_failure_retains_prior_installable_snapshot_and_allows_retry(self):
+        output = self.root / 'web'
+        hub.export_web(output, [(self.folder, hub.validate(self.folder))])
+        catalog = output / 'catalog.json'
+        prior_catalog = catalog.read_bytes()
+        prior = json.loads(prior_catalog)['models'][0]
+        release = next_release(prior['release'])
+        self.edit('manifest.json', lambda manifest: manifest.update(release=release))
+        new_models = [(self.folder, hub.validate(self.folder))]
+        replace = Path.replace
+
+        def fail_catalog_replace(source, destination):
+            if destination == catalog:
+                raise OSError('simulated catalog write failure')
+            return replace(source, destination)
+
+        with patch.object(Path, 'replace', fail_catalog_replace):
+            with self.assertRaisesRegex(OSError, 'simulated catalog write failure'):
+                hub.export_web(output, new_models)
+
+        self.assertEqual(catalog.read_bytes(), prior_catalog)
+        self.assertEqual(hashlib.sha256((output / prior['package']).read_bytes()).hexdigest(), prior['packageSHA256'])
+        hub.export_web(output, new_models)
+        self.assertEqual(json.loads(catalog.read_text())['models'][0]['release'], release)
 
     def test_cli_exports_independent_source_and_zip_with_identical_assets(self):
         output = self.root / 'source'
